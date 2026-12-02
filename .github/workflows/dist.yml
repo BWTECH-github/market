@@ -44,7 +44,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install Composer dependencies (production)
@@ -53,9 +53,8 @@ jobs:
       - name: Install npm dependencies
         run: npm ci || npm install
 
-      - name: Build JS bundle
-        run: npm run build
-
+      # make dist baut das Bündel selbst (Makefile: webpack mit Zeitgrenze, ohne
+      # Eingabe - sonst hing der Lauf nach dem Schreiben des Bündels sechs Stunden).
       - name: Build appstore tarball
         run: make dist
 

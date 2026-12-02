@@ -91,7 +91,11 @@ clean-js-deps:
 #
 .PHONY: js/market.bundle.js
 js/market.bundle.js: $(js_deps)
-	$(NPM) run build
+	# webpack schreibt das Bündel und wartet danach ohne Eingabe unbegrenzt auf seinen
+	# Worker-Pool: Zeitgrenze und leere Eingabe, Erfolg am Protokoll ablesen.
+	timeout 300 $(NPM) run build < /dev/null > /tmp/market-webpack.log 2>&1 || true
+	tail -3 /tmp/market-webpack.log
+	grep -q ' compiled' /tmp/market-webpack.log
 
 .PHONY: build-dev
 build-dev: js/market.bundle.js
