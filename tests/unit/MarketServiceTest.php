@@ -278,4 +278,42 @@ class MarketServiceTest extends TestCase {
 
 		$this->marketService->uninstallApp('market');
 	}
+
+	/**
+	 * Mehrere Webknoten teilen sich den App-Ordner über ein Netzlaufwerk: Ein
+	 * Knoten sieht den Ordner einer gerade installierten App kurz noch nicht.
+	 */
+	public function testFreshlyInstalledAppCountsAsInstalledBeforeThisNodeSeesItsCode() {
+		$this->appManager->method('getAllApps')->willReturn(['fresh']);
+		$this->appManager->method('getAppInfo')->willReturn(null);
+		$this->config->method('getAppValue')->willReturnMap([
+			['market', 'recent_fresh', '', 'installed:' . \time()],
+			['fresh', 'installed_version', '', '1.2.3'],
+		]);
+
+		$this->assertSame(['id' => 'fresh', 'version' => '1.2.3'], $this->marketService->getInstalledAppInfo('fresh'));
+		$this->assertTrue($this->marketService->isAppInstalled('fresh'));
+	}
+
+	public function testRemovedAppDoesNotCountAsInstalledWhileThisNodeStillSeesItsCode() {
+		$this->appManager->method('getAllApps')->willReturn(['gone']);
+		$this->appManager->method('getAppInfo')->willReturn(['id' => 'gone', 'version' => '1.0.0']);
+		$this->config->method('getAppValue')->willReturnMap([
+			['market', 'recent_gone', '', 'removed:' . \time()],
+		]);
+
+		$this->assertNull($this->marketService->getInstalledAppInfo('gone'));
+	}
+
+	public function testExpiredMarkIsDroppedAndTheFileSystemDecidesAgain() {
+		$this->appManager->method('getAllApps')->willReturn(['old']);
+		$this->appManager->method('getAppInfo')->willReturn(null);
+		$this->config->method('getAppValue')->willReturnMap([
+			['market', 'recent_old', '', 'installed:' . (\time() - 1000)],
+			['old', 'installed_version', '', '1.2.3'],
+		]);
+		$this->config->expects($this->once())->method('deleteAppValue')->with('market', 'recent_old');
+
+		$this->assertNull($this->marketService->getInstalledAppInfo('old'));
+	}
 }

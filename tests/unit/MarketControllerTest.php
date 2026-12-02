@@ -149,4 +149,32 @@ class MarketControllerTest extends TestCase {
 		$this->assertSame($status, $this->controller->keyStatus()->getData());
 		$this->assertSame($contact, $this->controller->support()->getData());
 	}
+
+	public function testInstallAnswersWithMessageAndStateOfTheApp() {
+		$this->marketService->expects($this->once())->method('installApp')->with('foo');
+		$this->marketService->method('getAppInfo')->willReturn(null);
+
+		$result = $this->controller->install('foo');
+
+		$this->assertIsArray($result);
+		$this->assertArrayHasKey('message', $result);
+		$this->assertArrayHasKey('app', $result);
+	}
+
+	/**
+	 * Die Oberfläche zeigt die App dann als installiert, statt nur den Fehler
+	 * zu melden.
+	 */
+	public function testInstallOfAnInstalledAppAnswersWithConflictAndACode() {
+		$this->marketService->method('installApp')
+			->willThrowException(new \OCP\App\AppAlreadyInstalledException('App foo is already installed'));
+		$this->marketService->method('getAppInfo')->willReturn(null);
+
+		$response = $this->controller->install('foo');
+
+		$this->assertInstanceOf(\OCP\AppFramework\Http\DataResponse::class, $response);
+		$this->assertSame(409, $response->getStatus());
+		$this->assertSame('already_installed', $response->getData()['code']);
+		$this->assertSame('App foo is already installed', $response->getData()['message']);
+	}
 }
