@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 
+## [1.2.2] - 2026-12-02
+
+### Fixed
+
+- Nach dem Installieren, Aktualisieren oder Entfernen zeigt der Markt den richtigen Zustand, auch auf Systemen mit mehreren Webservern; „bereits installiert“ korrigiert die Anzeige; ohne Antwort fragt der Markt nach; am Knopf steht, was gerade geschieht (aus 0.11.1 übernommen).
+
 ## [1.2.1] - 2026-11-26
 
 ### Behoben

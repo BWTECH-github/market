@@ -384,7 +384,10 @@
     "Tools": "Werkzeuge",
     "User Authentication": "Authentifizierung",
     "Cancel": "Abbrechen",
-    "Remove": "Entfernen"
+    "Remove": "Entfernen",
+    "Installing … this can take up to a minute": "Wird installiert … das kann bis zu einer Minute dauern",
+    "Updating … this can take up to a minute": "Wird aktualisiert … das kann bis zu einer Minute dauern",
+    "Removing …": "Wird entfernt …"
   },
   "de_DE": {
     "Installing and updating Apps is not supported!": "Das Installieren und Updaten von Apps wird nicht unterstützt!",
@@ -534,7 +537,10 @@
     "Tools": "Werkzeuge",
     "User Authentication": "Authentifizierung",
     "Cancel": "Abbrechen",
-    "Remove": "Entfernen"
+    "Remove": "Entfernen",
+    "Installing … this can take up to a minute": "Wird installiert … das kann bis zu einer Minute dauern",
+    "Updating … this can take up to a minute": "Wird aktualisiert … das kann bis zu einer Minute dauern",
+    "Removing …": "Wird entfernt …"
   },
   "el": {
     "Installing and updating Apps is not supported!": "Η εγκατάσταση και η ενημέρωση των εφαρμογών δεν υποστηρίζονται!",
@@ -2333,7 +2339,10 @@
     "User Authentication": "Authentifizierung",
     "Cancel": "Abbrechen",
     "Remove": "Entfernen",
-    "Results: %{count}": "Treffer: %{count}"
+    "Results: %{count}": "Treffer: %{count}",
+    "Installing … this can take up to a minute": "Wird installiert … das kann bis zu einer Minute dauern",
+    "Updating … this can take up to a minute": "Wird aktualisiert … das kann bis zu einer Minute dauern",
+    "Removing …": "Wird entfernt …"
   },
   "zh_TW": {
     "Automation": "自動化",
