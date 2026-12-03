@@ -170,6 +170,14 @@ class MarketControllerTest extends TestCase {
 		$this->assertSame($contact, $this->controller->support()->getData());
 	}
 
+	public function testCatalogStampIsPassedOn() {
+		$this->marketService->method('syncCatalogStamp')->willReturnOnConsecutiveCalls('aaaa1111', null);
+
+		$this->assertSame(['stamp' => 'aaaa1111'], $this->controller->catalogStamp()->getData());
+		// older marketplace: no stamp, the page keeps what it has
+		$this->assertSame(['stamp' => null], $this->controller->catalogStamp()->getData());
+	}
+
 	/**
 	 * Was Schlüssel oder Lizenz schreibt, braucht das CSRF-Token: sonst löst
 	 * eine fremde Seite es im Browser eines angemeldeten Admins aus.
@@ -185,6 +193,8 @@ class MarketControllerTest extends TestCase {
 		return [
 			'Schlüssel ändern' => ['changeApiKey'],
 			'Demo-Lizenz anfordern' => ['requestDemoLicenseKeyFromMarket'],
+			// fragt beim Marktplatz nach: nicht von einer fremden Seite auslösbar
+			'Stempel des Katalogs' => ['catalogStamp'],
 		];
 	}
 

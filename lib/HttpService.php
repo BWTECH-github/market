@@ -54,6 +54,14 @@ class HttpService {
 
 	/** Stand des Support-Vertrags zu einem Schlüssel; nie aus dem Cache. */
 	public const KEY_STATUS_URL = '/api/v1/key/status';
+	/** Kennung des Katalogs beim Marktplatz, siehe syncCatalogStamp() */
+	public const STAMP_URL = '/api/v1/stamp.json';
+	/** Zwischenspeicher: Stempel, zu dem der gespeicherte Katalog gehört */
+	private const STAMP_KEY = 'stamp';
+	/** Zwischenspeicher: Ergebnis der letzten Nachfrage beim Marktplatz */
+	private const STAMP_ASKED_KEY = 'stamp_asked';
+	private const STAMP_ASKED_TTL = 5;
+	private const STAMP_FAILED_TTL = 60;
 
 	/**
 	 * Sentinel value for `appstoreurl` which forces the bundled local catalog
@@ -229,11 +237,66 @@ class HttpService {
 	}
 
 	/**
+	 * Fragt den Marktplatz nach dem Stempel seines Katalogs und verwirft den
+	 * zwischengespeicherten Katalog, wenn er sich geändert hat. So zeigt der
+	 * Markt eine neue App oder Version beim nächsten Seitenaufruf und nicht
+	 * erst, wenn der Zwischenspeicher abläuft.
+	 *
+	 * @return string|null der Stempel; null, wenn der Marktplatz keinen nennt
+	 *                     (ältere Fassung, nicht erreichbar) oder gar nichts
+	 *                     zwischengespeichert wird
+	 */
+	public function syncCatalogStamp(): ?string {
+		if ($this->isLocalCatalog() || !$this->cacheFactory->isAvailable()) {
+			return null;
+		}
+		$cache = $this->cacheFactory->create(self::CACHE_KEY);
+		// Ein Seitenaufruf holt Apps, Kategorien und Bündel kurz nacheinander:
+		// dafür nur einmal nachfragen.
+		$asked = $cache->get(self::STAMP_ASKED_KEY);
+		if (\is_string($asked)) {
+			return $asked === '' ? null : $asked;
+		}
+		$stamp = $this->fetchCatalogStamp();
+		if ($stamp === null) {
+			// Länger warten: Ein hängender Marktplatz soll nicht jede Seite bremsen.
+			$cache->set(self::STAMP_ASKED_KEY, '', self::STAMP_FAILED_TTL);
+			return null;
+		}
+		if ($cache->get(self::STAMP_KEY) !== $stamp) {
+			$cache->clear();
+			$cache->set(self::STAMP_KEY, $stamp, 60 * 60 * 24);
+		}
+		$cache->set(self::STAMP_ASKED_KEY, $stamp, self::STAMP_ASKED_TTL);
+		return $stamp;
+	}
+
+	/**
+	 * Der Stempel des Katalogs direkt vom Marktplatz, ohne Zwischenspeicher.
+	 * Öffentlich abrufbar: Schlüssel und Kennung dieser Instanz gehen nicht mit.
+	 */
+	public function fetchCatalogStamp(): ?string {
+		if ($this->isLocalCatalog() || $this->config->getSystemValue('has_internet_connection', true) !== true) {
+			return null;
+		}
+		try {
+			// Kurze Fristen: Die Nachfrage steht vor jedem Abruf des Katalogs.
+			$response = $this->httpGet($this->getAbsoluteUrl(self::STAMP_URL), ['connect_timeout' => 3, 'timeout' => 5], null);
+			$data = self::decodeObject((string) $response->getBody());
+		} catch (\Exception) {
+			return null;
+		}
+		$stamp = $data['stamp'] ?? null;
+		return \is_string($stamp) && \preg_match('/^[A-Za-z0-9._-]{4,64}$/D', $stamp) === 1 ? $stamp : null;
+	}
+
+	/**
 	 * @throws AppManagerException
 	 */
 	public function queryData(string $key, string $uri): mixed {
 		// read from cache
 		if ($this->cacheFactory->isAvailable()) {
+			$this->syncCatalogStamp();
 			$cache = $this->cacheFactory->create(self::CACHE_KEY);
 			$data = $cache->get($key);
 			if ($data !== null) {

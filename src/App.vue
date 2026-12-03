@@ -49,6 +49,8 @@
 			Promise.all(anfragen).then(() => {
 				clearTimeout(frist);
 				this.ready = true;
+				// Ab jetzt auf Änderungen am Katalog achten
+				this.$store.dispatch('WATCH_CATALOG');
 			});
 
 			this.$store.watch(
