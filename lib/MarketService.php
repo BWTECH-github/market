@@ -739,6 +739,22 @@ class MarketService {
 	}
 
 	/**
+	 * Stempel des Katalogs beim Marktplatz. Hat er sich geändert, ist der
+	 * zwischengespeicherte Katalog danach verworfen. null: Der Marktplatz
+	 * nennt keinen.
+	 */
+	public function syncCatalogStamp(): ?string {
+		return $this->httpService->syncCatalogStamp();
+	}
+
+	/**
+	 * Stempel des Katalogs direkt vom Marktplatz, ohne Zwischenspeicher.
+	 */
+	public function fetchCatalogStamp(): ?string {
+		return $this->httpService->fetchCatalogStamp();
+	}
+
+	/**
 	 * Returns the version for the app if an update is available.
 	 *
 	 * @param array<string, mixed> $marketInfo

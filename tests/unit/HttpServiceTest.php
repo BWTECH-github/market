@@ -70,6 +70,10 @@ class HttpServiceTest extends TestCase {
 
 	/** @var array<int, array{url: string, options: array}> Anfragen in der Reihenfolge, in der sie rausgingen */
 	private array $requests = [];
+	/** @var array<string, mixed> Inhalt des Zwischenspeichers aus givenCache() */
+	private array $cached = [];
+	/** @var array<string, int> Lebensdauer je Schlüssel des Zwischenspeichers */
+	private array $cacheTtl = [];
 	/** Was getAppInfo('market') liefert; einzelne Tests ändern es vor dem Aufruf. */
 	private ?array $marketAppInfo = ['id' => 'market', 'version' => '0.10.11'];
 
@@ -344,13 +348,128 @@ class HttpServiceTest extends TestCase {
 		// (ohne gesperrte Apps) nicht noch 30 Minuten aus dem Cache kommen.
 		$this->givenSystemConfig([]);
 		$this->givenServerResponds();
-		$cache = $this->createMock(\OCP\ICache::class);
-		$cache->expects($this->once())->method('get')->with('apps_11.0.25@0.10.11')->willReturn(null);
-		$cache->expects($this->once())->method('set')->with('apps_11.0.25@0.10.11', '[]', 1800);
-		$this->cacheFactory->method('isAvailable')->willReturn(true);
-		$this->cacheFactory->method('create')->willReturn($cache);
+		$this->givenCache();
 
 		$this->assertSame([], $this->httpService->getApps());
+		$this->assertSame('[]', $this->cached['apps_11.0.25@0.10.11'] ?? null);
+		$this->assertSame(1800, $this->cacheTtl['apps_11.0.25@0.10.11'] ?? null);
+	}
+
+	// -----------------------------------------------------------------------
+	// Stempel des Katalogs: Der Marktplatz nennt eine Kennung, die sich mit
+	// jeder Änderung am Katalog ändert. Vor dem Griff in den Zwischenspeicher
+	// wird sie abgefragt - so zeigt der Markt eine neue App beim nächsten
+	// Seitenaufruf und nicht erst nach 30 Minuten.
+	// -----------------------------------------------------------------------
+
+	public function testCatalogIsFetchedAgainWhenTheStampChanges() {
+		$this->givenSystemConfig([]);
+		$this->givenCache();
+		$stamp = 'aaaa1111';
+		$catalog = '[{"id":"one"}]';
+		$this->givenMarketplace(static function (string $url) use (&$stamp, &$catalog): string {
+			return \str_ends_with($url, '/api/v1/stamp.json') ? \json_encode(['stamp' => $stamp]) : $catalog;
+		});
+
+		$this->assertSame([['id' => 'one']], $this->httpService->getApps());
+		$this->assertSame([self::STORE . '/api/v1/stamp.json', self::STORE . '/api/v1/platform/11.0.25/apps.json'], \array_column($this->requests, 'url'));
+
+		// Derselbe Seitenaufruf holt noch Kategorien: keine zweite Nachfrage, Apps aus dem Zwischenspeicher
+		$this->httpService->getApps();
+		$this->assertCount(2, $this->requests);
+
+		// Später, der Katalog ist unverändert: nur die Nachfrage geht raus
+		unset($this->cached['stamp_asked']);
+		$catalog = '[{"id":"one"},{"id":"two"}]';
+		$this->assertSame([['id' => 'one']], $this->httpService->getApps());
+		$this->assertCount(3, $this->requests);
+
+		// Der Marktplatz hat eine App dazubekommen: Der Katalog kommt frisch
+		unset($this->cached['stamp_asked']);
+		$stamp = 'bbbb2222';
+		$this->assertSame([['id' => 'one'], ['id' => 'two']], $this->httpService->getApps());
+		$this->assertCount(5, $this->requests);
+		$this->assertSame('bbbb2222', $this->cached['stamp']);
+	}
+
+	public function testStampIsAskedWithoutKeyAndWithoutInstance() {
+		$this->givenSystemConfig([]);
+		$this->givenCache();
+		$this->givenMarketplace(static fn (string $url): string => '{"stamp":"aaaa1111"}');
+
+		$this->assertSame('aaaa1111', $this->httpService->syncCatalogStamp());
+		$this->assertSame(self::STORE . '/api/v1/stamp.json', $this->requests[0]['url']);
+		$this->assertSame(['X-Market-Client'], $this->instanceHeaderNames(0));
+		$this->assertArrayNotHasKey('Authorization', $this->requests[0]['options']['headers'] ?? []);
+		$this->assertSame(3, $this->requests[0]['options']['connect_timeout']);
+		$this->assertSame(5, $this->requests[0]['options']['timeout']);
+		$this->assertSame(5, $this->cacheTtl['stamp_asked']);
+	}
+
+	public function providesUnusableStamps() {
+		return [
+			'older marketplace' => ['{"error":"not_found"}'],
+			'no JSON' => ['<html>Wartung</html>'],
+			'empty' => ['{"stamp":""}'],
+			'not a string' => ['{"stamp":12345678}'],
+			'strange characters' => ['{"stamp":"aaaa 1111"}'],
+			'too long' => ['{"stamp":"' . \str_repeat('a', 65) . '"}'],
+		];
+	}
+
+	/**
+	 * @dataProvider providesUnusableStamps
+	 */
+	public function testMarketplaceWithoutStampKeepsTheCachedCatalog(string $answer) {
+		$this->givenSystemConfig([]);
+		$this->givenCache();
+		$this->cached['apps_11.0.25@0.10.11'] = '[{"id":"cached"}]';
+		$this->givenMarketplace(static fn (string $url): string => $answer);
+
+		$this->assertNull($this->httpService->syncCatalogStamp());
+		$this->assertSame([['id' => 'cached']], $this->httpService->getApps());
+		// einmal gefragt, dann eine Minute Ruhe
+		$this->assertCount(1, $this->requests);
+		$this->assertSame(60, $this->cacheTtl['stamp_asked']);
+	}
+
+	public function testUnreachableMarketplaceKeepsTheCachedCatalog() {
+		$this->givenSystemConfig([]);
+		$this->givenCache();
+		$this->cached['apps_11.0.25@0.10.11'] = '[{"id":"cached"}]';
+		$client = $this->createMock(IClient::class);
+		$client->method('get')->willThrowException(new \GuzzleHttp\Exception\ConnectException('timed out', new Request('GET', self::STORE)));
+		$this->httpClientService->method('newClient')->willReturn($client);
+
+		$this->assertSame([['id' => 'cached']], $this->httpService->getApps());
+		$this->assertSame('', $this->cached['stamp_asked']);
+	}
+
+	public function testWithoutCacheNoStampIsAsked() {
+		$this->givenSystemConfig([]);
+		$this->cacheFactory->method('isAvailable')->willReturn(false);
+		$this->givenMarketplace(static fn (string $url): string => '[]');
+
+		$this->assertNull($this->httpService->syncCatalogStamp());
+		$this->httpService->getApps();
+		$this->assertSame([self::STORE . '/api/v1/platform/11.0.25/apps.json'], \array_column($this->requests, 'url'));
+	}
+
+	public function testLocalCatalogAsksNoStamp() {
+		$this->givenLocalCatalog();
+		$this->givenCache();
+		$this->httpClientService->expects($this->never())->method('newClient');
+
+		$this->assertNull($this->httpService->syncCatalogStamp());
+		$this->assertNull($this->httpService->fetchCatalogStamp());
+	}
+
+	public function testWithoutInternetConnectionNoStampIsAsked() {
+		$this->givenSystemConfig(['has_internet_connection' => false]);
+		$this->givenCache();
+		$this->httpClientService->expects($this->never())->method('newClient');
+
+		$this->assertNull($this->httpService->fetchCatalogStamp());
 	}
 
 	public function testDownloadFromTheMarketplaceCarriesTheInstanceHeaders() {
@@ -628,6 +747,50 @@ class HttpServiceTest extends TestCase {
 			}
 		);
 		$this->httpClientService->method('newClient')->willReturn($client);
+	}
+
+	/**
+	 * Gegenstelle, deren Antwort von der Adresse abhängt. Jede Anfrage wird
+	 * mitgeschrieben.
+	 */
+	private function givenMarketplace(callable $bodyFor): void {
+		$client = $this->createMock(IClient::class);
+		$client->method('get')->willReturnCallback(
+			function (string $url, array $options = []) use ($bodyFor): IResponse {
+				$this->requests[] = ['url' => $url, 'options' => $options];
+				$response = $this->createMock(IResponse::class);
+				$response->method('getStatusCode')->willReturn(200);
+				$response->method('getHeader')->willReturn('');
+				$response->method('getBody')->willReturn($bodyFor($url));
+				return $response;
+			}
+		);
+		$this->httpClientService->method('newClient')->willReturn($client);
+	}
+
+	/**
+	 * Zwischenspeicher im Arbeitsspeicher des Tests: Inhalt in $this->cached,
+	 * die Lebensdauer je Schlüssel in $this->cacheTtl.
+	 */
+	private function givenCache(): void {
+		$cache = $this->createMock(\OCP\ICache::class);
+		$cache->method('get')->willReturnCallback(fn (string $key) => $this->cached[$key] ?? null);
+		$cache->method('set')->willReturnCallback(function (string $key, $value, int $ttl = 0): bool {
+			$this->cached[$key] = $value;
+			$this->cacheTtl[$key] = $ttl;
+			return true;
+		});
+		$cache->method('remove')->willReturnCallback(function (string $key): bool {
+			unset($this->cached[$key], $this->cacheTtl[$key]);
+			return true;
+		});
+		$cache->method('clear')->willReturnCallback(function (): bool {
+			$this->cached = [];
+			$this->cacheTtl = [];
+			return true;
+		});
+		$this->cacheFactory->method('isAvailable')->willReturn(true);
+		$this->cacheFactory->method('create')->willReturn($cache);
 	}
 
 	/** Kopfzeilen der n-ten Anfrage, nach Namen sortiert. */

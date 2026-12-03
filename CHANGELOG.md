@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 
+## [0.11.3] - 2026-12-03
+
+### Changed
+
+- Der Markt zeigt Änderungen am Katalog sofort: Vor jedem Abruf fragt er den Marktplatz nach dem Stempel des Katalogs und holt ihn nur dann neu, wenn er sich geändert hat. Bisher erschien eine neue App oder Version erst nach bis zu 30 Minuten oder nach „Aktualisieren“. Die geöffnete Seite prüft alle 30 Sekunden und lädt von selbst nach.
+- Administratoren erfahren von einer neuen Version binnen rund 15 Minuten statt nach bis zu einem Tag: Der Hintergrundauftrag sieht alle 15 Minuten nach, ob sich der Katalog geändert hat, und prüft nur dann die installierten Apps (sonst weiter einmal am Tag).
+- Braucht einen Marktplatz, der `/api/v1/stamp.json` anbietet. Ohne ihn, ohne Zwischenspeicher und im lokalen Katalogbetrieb bleibt alles wie bisher.
+
 ## [0.11.2] - 2026-12-02
 
 ### Fixed

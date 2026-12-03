@@ -150,6 +150,23 @@ class MarketControllerTest extends TestCase {
 		$this->assertSame($contact, $this->controller->support()->getData());
 	}
 
+	public function testCatalogStampIsPassedOn() {
+		$this->marketService->method('syncCatalogStamp')->willReturnOnConsecutiveCalls('aaaa1111', null);
+
+		$this->assertSame(['stamp' => 'aaaa1111'], $this->controller->catalogStamp()->getData());
+		// older marketplace: no stamp, the page keeps what it has
+		$this->assertSame(['stamp' => null], $this->controller->catalogStamp()->getData());
+	}
+
+	/**
+	 * Die Abfrage geht an den Marktplatz: Eine fremde Seite darf sie im Browser
+	 * eines angemeldeten Admins nicht auslösen.
+	 */
+	public function testCatalogStampRequiresTheCsrfToken() {
+		$doc = (string) (new \ReflectionMethod(MarketController::class, 'catalogStamp'))->getDocComment();
+		$this->assertStringNotContainsString('@NoCSRFRequired', $doc);
+	}
+
 	public function testInstallAnswersWithMessageAndStateOfTheApp() {
 		$this->marketService->expects($this->once())->method('installApp')->with('foo');
 		$this->marketService->method('getAppInfo')->willReturn(null);

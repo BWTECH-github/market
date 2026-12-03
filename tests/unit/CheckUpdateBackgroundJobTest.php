@@ -93,7 +93,9 @@ class CheckUpdateBackgroundJobTest extends TestCase {
 	public function testCheckAppUpdate($marketApps, $shouldNotify) {
 		$job = $this->getJob([
 			'createNotifications',
+			'isCheckDue',
 		]);
+		$job->method('isCheckDue')->willReturn(true);
 
 		$this->marketService->expects($this->once())
 			->method('getUpdates')
@@ -120,6 +122,65 @@ class CheckUpdateBackgroundJobTest extends TestCase {
 		}
 
 		$this->invokePrivate($job, 'run', [null]);
+	}
+
+	public function testNothingRunsWhenTheCheckIsNotDue() {
+		$job = $this->getJob(['createNotifications', 'isCheckDue']);
+		$job->method('isCheckDue')->willReturn(false);
+		$this->marketService->expects($this->never())->method('getUpdates');
+		$job->expects($this->never())->method('createNotifications');
+
+		$this->invokePrivate($job, 'run', [null]);
+	}
+
+	public function dataCheckDue() {
+		$now = 1000000;
+		$day = 60 * 60 * 24;
+		return [
+			// the marketplace reports another catalog than last time
+			'new stamp' => ['bbbb2222', 'aaaa1111', $now - 60, true, true],
+			'first stamp ever' => ['aaaa1111', '', $now - 60, true, true],
+			'same stamp, checked a minute ago' => ['aaaa1111', 'aaaa1111', $now - 60, false, false],
+			// installed apps change as well: once a day in any case
+			'same stamp, checked a day ago' => ['aaaa1111', 'aaaa1111', $now - $day, true, false],
+			// an older marketplace names no stamp: daily as before
+			'no stamp, checked an hour ago' => [null, 'aaaa1111', $now - 3600, false, false],
+			'no stamp, checked a day ago' => [null, '', $now - $day, true, false],
+			'never checked' => [null, '', 0, true, false],
+		];
+	}
+
+	/**
+	 * @dataProvider dataCheckDue
+	 */
+	public function testCheckIsDue(?string $stamp, string $known, int $checkedAt, bool $due, bool $changed) {
+		$this->timeFactory->method('getTime')->willReturn(1000000);
+		$this->marketService->method('fetchCatalogStamp')->willReturn($stamp);
+		$this->config->method('getAppValue')->willReturnCallback(
+			static fn (string $app, string $key, $default = null) => match ($key) {
+				'job_checked_stamp' => $known,
+				'job_checked_at' => (string) $checkedAt,
+				default => $default,
+			}
+		);
+		$written = [];
+		$this->config->method('setAppValue')->willReturnCallback(
+			function (string $app, string $key, $value) use (&$written): void {
+				$written[$key] = $value;
+			}
+		);
+		// the cached catalog is the old one
+		$this->marketService->expects($changed ? $this->once() : $this->never())->method('invalidateCache');
+
+		$this->assertSame($due, $this->invokePrivate($this->getJob(), 'isCheckDue'));
+		$expected = [];
+		if ($changed) {
+			$expected['job_checked_stamp'] = $stamp;
+		}
+		if ($due) {
+			$expected['job_checked_at'] = '1000000';
+		}
+		$this->assertEquals($expected, $written);
 	}
 
 	public function dataCreateNotifications() {

@@ -359,6 +359,10 @@ const mutations = {
 // Laufende oder erledigte Abfrage des Support-Kontakts (FETCH_SUPPORT)
 let supportRequest = null;
 
+// Zuletzt gesehener Stempel des Katalogs und der Zeitgeber dazu (WATCH_CATALOG)
+let catalogStamp = null;
+let catalogWatch = null;
+
 // Request content from the remote API.
 const actions = {
     INVALIDATE_CACHE (context, options) {
@@ -407,6 +411,44 @@ const actions = {
             // Fehler werden bereits in den FETCH_*-Actions als Notification
             // angezeigt — hier nur unhandled rejections vermeiden.
         });
+    },
+
+    // Fragt alle 30 Sekunden, ob der Marktplatz einen neuen Katalog hat, und
+    // lädt ihn dann nach: Eine neue App oder Version erscheint, ohne dass
+    // jemand die Seite neu lädt. Ruht, solange der Tab nicht zu sehen ist,
+    // und fragt beim Zurückkommen sofort.
+    WATCH_CATALOG (context) {
+        const fragen = () => {
+            if (document.hidden) {
+                return;
+            }
+            Axios.get(OC.generateUrl("/apps/market/catalog/stamp"), {
+                headers: {
+                    requesttoken: OC.requestToken
+                }
+            }).then((response) => {
+                const stempel = response.data ? response.data.stamp : null;
+                if (typeof stempel !== "string" || stempel === "") {
+                    return;
+                }
+                const neu = catalogStamp !== null && stempel !== catalogStamp;
+                catalogStamp = stempel;
+                if (neu) {
+                    context.dispatch("REFRESH_MARKET");
+                    context.dispatch("FETCH_CATEGORIES");
+                    if (Object.keys(context.state.bundles.records || {}).length > 0) {
+                        context.dispatch("FETCH_BUNDLES");
+                    }
+                }
+            }).catch(() => {
+                // Der Marktplatz antwortet gerade nicht: beim nächsten Mal wieder.
+            });
+        };
+        if (catalogWatch === null) {
+            catalogWatch = window.setInterval(fragen, 30000);
+            document.addEventListener("visibilitychange", fragen);
+        }
+        fragen();
     },
 
     UPDATE_SEARCH (context, query) {

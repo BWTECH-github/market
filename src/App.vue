@@ -27,7 +27,10 @@
 		},
 		mounted () {
 			this.$store.dispatch('FETCH_CONFIG');
-			this.$store.dispatch('REFRESH_MARKET');
+			// Sobald der Katalog da ist, auf Änderungen daran achten
+			Promise.resolve(this.$store.dispatch('REFRESH_MARKET')).then(() => {
+				this.$store.dispatch('WATCH_CATALOG');
+			});
 
 			this.$store.watch(
 				(state)  => {
