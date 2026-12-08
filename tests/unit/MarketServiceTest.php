@@ -7,6 +7,7 @@ namespace OCA\Market\Tests\Unit;
 use OCA\Market\HttpService;
 use OCA\Market\VersionHelper;
 use OCP\App\AppManagerException;
+use OCP\App\AppUpdateNotFoundException;
 use OCP\ICacheFactory;
 use OCP\IConfig;
 use OCP\IL10N;
@@ -161,6 +162,61 @@ class MarketServiceTest extends TestCase {
 
 		$this->versionHelper->method('compare')->willReturn(false);
 		$this->marketService->updateApp('some_app', '1.2.3');
+	}
+
+	/**
+	 * Installiert ist 2.0.0; der Katalog führt ältere und neuere Releases.
+	 */
+	private function givenInstalledVersionWithOlderAndNewerReleases(string $appId): void {
+		$this->appManager->method('canInstall')->willReturn(true);
+		$this->appManager->method('getAllApps')->willReturn([$appId]);
+		$this->appManager->method('getAppInfo')->willReturn(['id' => $appId, 'version' => '2.0.0']);
+		$releases = [];
+		foreach (['1.0.0', '1.9.9', '2.0.0', '2.1.0'] as $version) {
+			$releases[] = [
+				'version' => $version,
+				'platformMin' => null,
+				'platformMax' => null,
+				'download' => 'https://marketplace.example.test/downloads/' . $appId . '-' . $version . '.tar.gz',
+				'checksum' => 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+			];
+		}
+		$this->httpService->method('getApps')->willReturn([['id' => $appId, 'releases' => $releases]]);
+		$this->versionHelper->method('compare')->willReturn(false);
+	}
+
+	public function providesTargetVersionsThatAreNotNewer() {
+		return [
+			'older' => ['1.0.0'],
+			'older minor' => ['1.9.9'],
+			'installed' => ['2.0.0'],
+		];
+	}
+
+	/**
+	 * Audit 05.12.2026: Eine Zielversion (toVersion) darf nicht älter sein als
+	 * die installierte - sonst kämen behobene Lücken zurück, und der Kern baute
+	 * das Schema auf den alten Stand zurück.
+	 *
+	 * @dataProvider providesTargetVersionsThatAreNotNewer
+	 */
+	public function testUpdateRefusesATargetVersionThatIsNotNewer(string $target) {
+		$this->givenInstalledVersionWithOlderAndNewerReleases('some_app');
+		$this->httpService->expects($this->never())->method('downloadApp');
+		$this->appManager->expects($this->never())->method('updateApp');
+
+		$this->expectException(AppUpdateNotFoundException::class);
+		$this->marketService->updateApp('some_app', $target);
+	}
+
+	public function testUpdateToANewerTargetVersionStillWorks() {
+		$this->givenInstalledVersionWithOlderAndNewerReleases('some_app');
+		$this->httpService->expects($this->once())->method('downloadApp')
+			->with('https://marketplace.example.test/downloads/some_app-2.1.0.tar.gz', $this->anything());
+		$this->appManager->method('readAppPackage')->willReturn(['id' => 'some_app', 'version' => '2.1.0']);
+		$this->appManager->expects($this->once())->method('updateApp');
+
+		$this->marketService->updateApp('some_app', '2.1.0');
 	}
 
 	/**
